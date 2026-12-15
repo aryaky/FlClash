@@ -5,9 +5,11 @@ Clash configuration. It supports Android, Windows, macOS, and Linux, drawing its
 
 ## Branches
 
-`dev` is the development line, built around the Concord core: every branch starts from it and lands on it. `main` is
-the release line: once `dev` passes the full gate, its tree is squashed onto `main` as one commit per module, so `main`
-carries the same tree with a short history. The full history stays on `dev`; the release commit lands on both.
+`dev` is the development line, built around the Concord core: every branch starts from it and lands on it, and it stays
+off the public repository. `main` is the published line, as in Concord: once `dev` passes the full gate, its tree is
+squashed onto `main` as one commit per module, so `main` carries the same tree with a short history. `pre` publishes
+prereleases: it fast-forwards to `main`, is pushed, and the prerelease is tagged on it. A stable release commits on
+`main`, and the same release commit lands on `dev`.
 
 ## Version Notes
 
@@ -43,20 +45,14 @@ Windows arm64, which must come after LLVM's `bin` on PATH or bindgen picks up it
 clang. Build hooks see only the environment Flutter's hooks runner passes through, so neither the Go binary nor the
 compiler can be named by a variable.
 
+The `rust-version` field in `services/helper/Cargo.toml` requires Rust 1.100 or later for Helper builds on all platforms.
+The Windows Helper uses `ChildExt::main_thread_handle`, which became stable in Rust 1.100.
+
 ## Forked Dependencies
 
 No `pubspec.yaml` dependency is pinned to a fork. The forks below, all under
 `chen08209`, were folded into the repository; each entry says where their
 behavior lives now.
-
-Each entry records what the fork changes and what has to be true before it can go
-back to the published package, so a future upgrade does not have to rediscover it.
-Re-verify a fork by diffing its pub cache checkout against the published version
-of the same number:
-
-```bash
-diff -ru ~/.pub-cache/hosted/pub.dev/<name>-<version> ~/.pub-cache/git/<name>-<sha>
-```
 
 The `window_manager` fork (`chen08209/window_manager`, tag `v0.5.1-flclash.3`)
 was replaced by an in-repo plugin, now rust_api's `window/` module; the behaviors
@@ -82,11 +78,8 @@ upstream's MIT notice stays in `plugins/code_forge/LICENSE`.
 
 ## Dependency Ceilings
 
-`flutter pub outdated` lists only upstream-held entries, so treat them as
-resolved-until-the-ceiling-moves rather than as debt:
-
-- `intl` is intentionally unbounded (`any`), which is not a bound this repository
-  sets.
+`intl` is intentionally unbounded (`any`), which is not a bound this repository
+sets.
 
 `flutter_riverpod` 3.5 depends on `material_ui`, which brings it and
 `cupertino_ui` into the lock file. Nothing imports them, which

@@ -33,12 +33,15 @@ String _readyTip(AppLocalizations appLocalizations) => system.isDesktop
 /// The core's own phase. Starting and stopped lead the deck; a running core
 /// is only there to reach its restart, so it comes last.
 final class CoreLiveStatus extends LiveStatus {
-  const CoreLiveStatus(this.phase, {super.preview});
+  const CoreLiveStatus(
+    this.phase, {
+    this.serviceRunning = false,
+    super.preview,
+  });
+
+  final bool serviceRunning;
 
   final CoreStatus phase;
-
-  @override
-  Object get pillKind => phase;
 
   @override
   bool get confirms => phase == CoreStatus.connected;
@@ -47,22 +50,28 @@ final class CoreLiveStatus extends LiveStatus {
   LiveStatusPill pillOf(BuildContext context) {
     final colorScheme = context.colorScheme;
     final appLocalizations = context.appLocalizations;
-    return phase == CoreStatus.disconnected
-        ? (
-            fill: colorScheme.errorFill,
-            content: colorScheme.onErrorFill,
-            label: appLocalizations.coreStopped,
-            glyph: const GlyphIcon(AppGlyphs.error, fill: 1),
-          )
-        : (
-            fill: null,
-            content: null,
-            label: appLocalizations.connecting,
-            glyph: Builder(
-              builder: (context) =>
-                  ActivityIndicator(color: IconTheme.of(context).color),
-            ),
-          );
+    return switch (phase) {
+      CoreStatus.disconnected => (
+        fill: colorScheme.errorFill,
+        content: colorScheme.onErrorFill,
+        label: serviceRunning
+            ? appLocalizations.coreDisconnected
+            : appLocalizations.coreStopped,
+        glyph: const GlyphIcon(AppGlyphs.error, fill: 1),
+      ),
+      CoreStatus.connecting => (
+        fill: null,
+        content: null,
+        label: appLocalizations.connecting,
+        glyph: _pillSpinner,
+      ),
+      CoreStatus.connected => (
+        fill: colorScheme.successFill,
+        content: colorScheme.onSuccessFill,
+        label: appLocalizations.liveStatus,
+        glyph: const GlyphIcon(AppGlyphs.check, fill: 1),
+      ),
+    };
   }
 
   @override
@@ -79,10 +88,13 @@ final class CoreLiveStatus extends LiveStatus {
       CoreStatus.disconnected => (
         tint: colorScheme.errorContainer,
         hero: const _CoreHero(CoreStatus.disconnected),
-        title: appLocalizations.coreStopped,
-        body:
-            (preview == null ? ref.watch(coreStopReasonProvider) : null) ??
-            appLocalizations.coreStoppedDesc,
+        title: serviceRunning
+            ? appLocalizations.coreDisconnected
+            : appLocalizations.coreStopped,
+        body: serviceRunning
+            ? appLocalizations.serviceStillRunning
+            : (preview == null ? ref.watch(coreStopReasonProvider) : null) ??
+                  appLocalizations.coreStoppedDesc,
         action: (
           label: appLocalizations.restartCore,
           onPressed: restart,
@@ -129,20 +141,6 @@ final class CoreLiveStatus extends LiveStatus {
   }
 }
 
-/// A stopped core, and one starting where the user can watch it start; a
-/// running one is the deck's own last card.
-List<LiveStatus> watchCoreStatuses(
-  WidgetRef ref, {
-  required bool separateCore,
-}) {
-  final core = ref.watch(heldCoreStatusProvider);
-  return [
-    if (core == CoreStatus.disconnected ||
-        separateCore && core == CoreStatus.connecting)
-      CoreLiveStatus(core),
-  ];
-}
-
 const coreStatusPreviews = <LiveStatus>[
   CoreLiveStatus(CoreStatus.disconnected, preview: 'stopped'),
   CoreLiveStatus(CoreStatus.connecting, preview: 'starting'),
@@ -154,16 +152,16 @@ final class UpdateStatus extends LiveStatus {
   final UpdateDownload download;
 
   @override
-  Object get pillKind => download is UpdateReady ? UpdateReady : key;
+  bool get confirms => download is UpdateDownloading;
 
   @override
-  bool get confirms => download is UpdateDownloading;
+  String get pillSizer => '100%';
 
   @override
   String? pillNumber(int count) => switch (download) {
     UpdateReady() => '100%',
     UpdateDownloading(:final received, :final total) =>
-      total > 0 ? '${received * 100 ~/ total}%' : received.traffic.show,
+      total > 0 ? '${received * 100 ~/ total}%' : null,
   };
 
   @override
@@ -181,7 +179,9 @@ final class UpdateStatus extends LiveStatus {
         fill: null,
         content: null,
         label: appLocalizations.downloadingUpdate,
-        glyph: _PillProgressRing(value: total > 0 ? received / total : null),
+        glyph: total > 0
+            ? _PillProgressRing(value: received / total)
+            : _pillSpinner,
       ),
     };
   }
@@ -194,7 +194,7 @@ final class UpdateStatus extends LiveStatus {
   ) {
     final colorScheme = context.colorScheme;
     final appLocalizations = context.appLocalizations;
-    final action = ref.read(commonActionProvider.notifier);
+    final action = ref.read(updateActionProvider.notifier);
     return switch (download) {
       final UpdateDownloading download => (
         tint: colorScheme.primaryContainer,
@@ -211,14 +211,14 @@ final class UpdateStatus extends LiveStatus {
           title: appLocalizations.stopUpdateDownloadTip,
           body: appLocalizations.stopUpdateDownloadDesc,
           label: appLocalizations.stopDownload,
-          run: scope.effect(action.cancelUpdateDownload),
+          run: scope.effect(action.cancelDownload),
         ),
       ),
       final UpdateReady download => (
         tint: colorScheme.successContainer,
         hero: _ReadyHero(
           tag: download.tag,
-          onDiscard: scope.effect(() => unawaited(action.discardUpdate())),
+          onDiscard: scope.effect(() => unawaited(action.discard())),
         ),
         title: appLocalizations.updateReady,
         body: _readyTip(appLocalizations),
@@ -226,7 +226,7 @@ final class UpdateStatus extends LiveStatus {
           label: appLocalizations.installUpdate,
           onPressed: scope.effect(() {
             Navigator.of(context).pop();
-            unawaited(action.installUpdate());
+            unawaited(action.install());
           }),
           background: colorScheme.successFill,
           foreground: colorScheme.onSuccessFill,
@@ -237,11 +237,12 @@ final class UpdateStatus extends LiveStatus {
   }
 }
 
-List<LiveStatus> watchUpdateStatuses(
-  WidgetRef ref, {
-  required bool separateCore,
-}) {
-  final download = ref.watch(updateDownloadStateProvider);
+List<LiveStatus> watchUpdateStatuses(WidgetRef ref) {
+  final download = ref.watch(
+    appUpdateStateProvider.select(
+      (state) => state is UpdateDownload ? state : null,
+    ),
+  );
   return [if (download != null) UpdateStatus(download)];
 }
 
@@ -253,16 +254,20 @@ const updateStatusPreviews = <LiveStatus>[
   ),
 ];
 
+final _pillSpinner = Builder(
+  builder: (context) => ActivityIndicator(color: IconTheme.of(context).color),
+);
+
 class _PillProgressRing extends StatelessWidget {
   const _PillProgressRing({required this.value});
 
-  final double? value;
+  final double value;
 
   @override
   Widget build(BuildContext context) {
     final color = IconTheme.of(context).color ?? context.colorScheme.onPrimary;
     return CustomPaint(
-      painter: _RingPainter(value: value ?? 0, color: color),
+      painter: _RingPainter(value: value, color: color),
     );
   }
 }

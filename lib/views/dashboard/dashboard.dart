@@ -90,15 +90,10 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     final editing = _editing != null;
     final gap = cardSpacingOf(context, ref.watch(viewModeProvider));
     final appLocalizations = context.appLocalizations;
-    // The bar folds its icon actions by the number of status actions, shown or not.
-    final faults = ref.watch(serviceFaultsProvider);
     return Scaffold(
       backgroundColor: DashboardColors.of(context).page,
       title: appLocalizations.dashboard,
-      statusActions: [
-        if (!editing && faults.isNotEmpty) ServiceFaultsButton(faults),
-        if (!editing) const LiveStatusButton(),
-      ],
+      statusActions: [if (!editing) const LiveStatusButton()],
       confirmationAction: editing
           ? IconButtonData(
               glyph: AppGlyphs.check,
@@ -183,7 +178,7 @@ class _FlowDashboard extends ConsumerWidget {
     final padding = _desktopPaddingOf(context);
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: padding,
+      padding: padding.subtract(DashboardEditBadge.room),
       child: DashboardFlow(
         platform: platform,
         widgets: [
@@ -247,6 +242,8 @@ class _DesktopDashboard extends ConsumerWidget {
     required double start,
     required double column,
   }) {
+    final badgeStart =
+        start + DashboardEditBadge.overhang - DashboardEditBadge.size;
     return [
       // A back press leaves the edit, and the cards keep their places in the
       // tree whether or not one is under way.
@@ -256,15 +253,25 @@ class _DesktopDashboard extends ConsumerWidget {
         child: BackLayerScope(onBack: onDone, child: const SizedBox.shrink()),
       ),
       PositionedDirectional(
-        top: statusTop,
-        start: start + column * 2 + gap - DashboardEditBadge.size,
+        top: statusTop - DashboardEditBadge.overhang,
+        start: badgeStart + column * 2 + gap,
         child: const StatusSettingsBadge(),
       ),
-      for (final (index, slot) in slots.indexed)
+      for (final (index, slot) in slots.indexed) ...[
+        if (slot == DashboardWidget.memoryInfo &&
+            platform != SupportPlatform.Android)
+          PositionedDirectional(
+            top: top - DashboardEditBadge.overhang,
+            start:
+                badgeStart +
+                (column + gap) * index +
+                column -
+                DashboardEditBadge.size,
+            child: const MemorySettingsBadge(),
+          ),
         PositionedDirectional(
-          top: top,
-          start:
-              start + (column + gap) * index + column - DashboardEditBadge.size,
+          top: top - DashboardEditBadge.overhang,
+          start: badgeStart + (column + gap) * index + column,
           child: DashboardEditBadge(
             glyph: AppGlyphs.swap,
             tooltip: context.appLocalizations.dashboardReplaceCard(
@@ -273,6 +280,7 @@ class _DesktopDashboard extends ConsumerWidget {
             onPressed: () => showDashboardSlotSheet(context, slot: index),
           ),
         ),
+      ],
     ];
   }
 
@@ -466,7 +474,12 @@ class _MobileDashboard extends ConsumerWidget {
           builder: (context, constraints) {
             final side = dashboardMobileSideOf(constraints.crossAxisExtent);
             return SliverPadding(
-              padding: EdgeInsets.fromLTRB(side, top, side, bottom),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                side,
+                top,
+                side,
+                bottom,
+              ).subtract(DashboardEditBadge.room),
               // A lazy list estimates the cards it has not laid out from the
               // ones it has; cards this uneven move the scroll end as it goes.
               sliver: SliverToBoxAdapter(

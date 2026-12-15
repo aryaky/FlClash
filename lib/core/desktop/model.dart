@@ -24,10 +24,19 @@ final class DesktopCoreTimeouts {
   final Duration connection;
   final Duration disconnection;
 
+  /// The exit's two stops add to 2.5 s from the start of the Core step.
+  /// `SystemAction.exitWatchdogDuration` counts 3 s from the start of the whole
+  /// exit and ends the process regardless, so the steps before the Core's
+  /// take their time out of what it leaves the second stop.
+  final Duration closing;
+  final Duration kill;
+
   const DesktopCoreTimeouts({
     this.ready = const Duration(seconds: 10),
     this.connection = const Duration(seconds: 10),
     this.disconnection = const Duration(seconds: 10),
+    this.closing = const Duration(milliseconds: 1500),
+    this.kill = const Duration(seconds: 1),
   });
 }
 
@@ -44,7 +53,7 @@ abstract interface class CoreProcessLease {
 
   int get pid;
 
-  Future<CoreProcessStopResult> stop(Duration timeout);
+  Future<CoreProcessStopResult> stop(Duration timeout, {bool force = false});
 }
 
 final class DesktopCoreSession {

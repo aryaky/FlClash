@@ -9,6 +9,8 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
+import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 import 'package:flutter/foundation.dart';
@@ -20,6 +22,7 @@ import 'package:rust_api/tray.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/fake_tray_host.dart';
+import '../helpers/test_profiles.dart';
 
 const _proxyGroup = Group(
   name: 'Proxy',
@@ -167,6 +170,8 @@ void main() {
     final wasAttached = globalState.isAttach;
     globalState.isAttach = true;
     addTearDown(() => globalState.isAttach = wasAttached);
+    logPort = globalState.addLog;
+    addTearDown(() => logPort = null);
     host.showFailure = 'no status notifier watcher';
 
     await container.read(systemActionProvider.notifier).updateTray();
@@ -185,6 +190,8 @@ void main() {
     final wasAttached = globalState.isAttach;
     globalState.isAttach = true;
     addTearDown(() => globalState.isAttach = wasAttached);
+    logPort = globalState.addLog;
+    addTearDown(() => logPort = null);
     host.imageMissing = 'status_2.png could not be loaded';
 
     await container.read(systemActionProvider.notifier).updateTray();
@@ -416,16 +423,31 @@ void main() {
       expect(host.shown, hasLength(1));
     });
 
-    test('the view-all entry shows the window and reveals the group', () async {
-      await update(_trayState(groups: [groupOf(250)]));
-      final viewAll = children(showCall()).last;
+    test(
+      'the view-all entry opens the proxies page and nothing more',
+      () async {
+        final profile = Profile.normal(
+          label: 'p',
+        ).copyWith(currentGroupName: 'Other', unfoldSet: {'Other'});
+        container.dispose();
+        container = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(() => TestProfiles([profile])),
+            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          ],
+        );
+        await update(_trayState(groups: [groupOf(250)]));
+        final viewAll = children(showCall()).last;
 
-      host.emit(TraySignalKind.itemSelected, viewAll['id']! as int);
-      await Future<void>.delayed(Duration.zero);
+        host.emit(TraySignalKind.itemSelected, viewAll['id']! as int);
+        await Future<void>.delayed(Duration.zero);
 
-      expect(container.read(currentPageLabelProvider), PageLabel.proxies);
-      expect(container.read(proxiesRevealProvider)?.groupName, 'Big');
-    });
+        expect(container.read(currentPageLabelProvider), PageLabel.proxies);
+        final stored = container.read(profilesProvider).single;
+        expect(stored.currentGroupName, 'Other');
+        expect(stored.unfoldSet, {'Other'});
+      },
+    );
   });
 
   test('shows each bound hotkey dimmed beside its entry', () async {

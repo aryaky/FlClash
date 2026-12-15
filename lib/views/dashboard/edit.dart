@@ -7,6 +7,7 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
+import 'layout.dart';
 import 'style.dart';
 import 'widget_registry.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -101,21 +102,32 @@ class DashboardEditLift extends StatelessWidget {
         scale:
             1 +
             math.min(_liftGrowth, 2 * _liftReach / constraints.maxWidth) * lift,
-        child: DecoratedBox(
-          decoration: shape == null || lift == 0
-              ? const BoxDecoration()
-              : ShapeDecoration(
-                  shape: shape,
-                  shadows: [
-                    for (final shadow in DashboardShadows.e2(context))
-                      shadow.copyWith(
-                        color: shadow.color.withValues(
-                          alpha: shadow.color.a * lift,
-                        ),
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            PositionedDirectional(
+              start: 0,
+              top: DashboardEditBadge.overhang,
+              end: DashboardEditBadge.overhang,
+              bottom: 0,
+              child: DecoratedBox(
+                decoration: shape == null || lift == 0
+                    ? const BoxDecoration()
+                    : ShapeDecoration(
+                        shape: shape,
+                        shadows: [
+                          for (final shadow in DashboardShadows.e2(context))
+                            shadow.copyWith(
+                              color: shadow.color.withValues(
+                                alpha: shadow.color.a * lift,
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-          child: child,
+              ),
+            ),
+            child,
+          ],
         ),
       ),
     );
@@ -159,6 +171,7 @@ class DashboardEditRow extends StatelessWidget {
     return Semantics(
       button: true,
       label: '${context.appLocalizations.add} $label',
+      onTap: onAdd,
       excludeSemantics: true,
       child: PressSurface(
         fill: colors.card,
@@ -230,8 +243,22 @@ class DashboardEditRow extends StatelessWidget {
   }
 }
 
-/// A float over the card's corner, whose [size] square is its tap target;
-/// the disc the eye sees is smaller.
+Future<void> showDashboardEditorSheet(BuildContext context, Widget sheet) {
+  final density = DashboardDensityScope.of(context);
+  final scale = DashboardDensityScope.scaleOf(context);
+  return showSheet<void>(
+    context: context,
+    props: SheetProps(
+      backgroundColor: DashboardColors.of(context).page,
+      sideMaxWidth: system.isDesktop ? 400 : null,
+    ),
+    builder: (_) =>
+        DashboardDensityScope(density: density, scale: scale, child: sheet),
+  );
+}
+
+/// A float hung past its card's top end corner, clear of the content. Its
+/// [size] square, flush with the disc's outer corner, is its tap target.
 class DashboardEditBadge extends StatelessWidget {
   const DashboardEditBadge({
     super.key,
@@ -242,7 +269,10 @@ class DashboardEditBadge extends StatelessWidget {
   });
 
   static const size = 44.0;
+  static const overhang = 6.0;
   static const _disc = 26.0;
+
+  static const room = EdgeInsetsDirectional.only(top: overhang, end: overhang);
 
   final Glyph glyph;
   final String tooltip;
@@ -253,52 +283,52 @@ class DashboardEditBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final fill = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.01, end: 1),
-      duration: context.motionDuration(_badgeSettle),
-      curve: const _BadgeCurve(),
-      builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
-      child: SizedBox.square(
-        dimension: size,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            SizedBox.square(
-              dimension: _disc,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: fill,
-                  shape: AppShape.circle,
-                  shadows: DashboardShadows.e1(context),
-                ),
-              ),
-            ),
-            Tooltip(
-              message: tooltip,
-              child: Semantics(
-                button: true,
-                label: tooltip,
-                excludeSemantics: true,
-                child: PressSurface(
-                  fill: fill,
-                  shape: AppShape.circle,
-                  minimum: const BoxConstraints.tightFor(
-                    width: _disc,
-                    height: _disc,
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        onTap: onPressed,
+        excludeSemantics: true,
+        child: SizedBox.square(
+          dimension: size,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onPressed,
+            child: Align(
+              alignment: AlignmentDirectional.topEnd,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0.01, end: 1),
+                duration: context.motionDuration(_badgeSettle),
+                curve: const _BadgeCurve(),
+                builder: (_, scale, child) =>
+                    Transform.scale(scale: scale, child: child),
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: fill,
+                    shape: AppShape.circle,
+                    shadows: DashboardShadows.e1(context),
                   ),
-                  tapTarget: const Size.square(size),
-                  onPressed: onPressed,
-                  child: Center(
-                    child: GlyphIcon(
-                      glyph,
-                      size: 15,
-                      color: color ?? colorScheme.onSurface,
+                  child: PressSurface(
+                    fill: fill,
+                    shape: AppShape.circle,
+                    minimum: const BoxConstraints.tightFor(
+                      width: _disc,
+                      height: _disc,
+                    ),
+                    onPressed: onPressed,
+                    child: Center(
+                      child: GlyphIcon(
+                        glyph,
+                        size: 15,
+                        color: color ?? colorScheme.onSurface,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

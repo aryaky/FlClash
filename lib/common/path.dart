@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/common/datetime.dart';
+import 'package:fl_clash/common/future.dart';
 import 'package:fl_clash/common/release_asset.dart';
+import 'package:fl_clash/common/snowflake.dart';
+import 'package:fl_clash/common/system.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
@@ -93,6 +97,12 @@ class AppPath {
   Future<String> get tempFilePath async {
     final mTempDir = await _tempDir.value;
     return join(mTempDir.path, 'temp$uniqueId');
+  }
+
+  /// A file the Core is asked to read: an elevated Core reads only inside its
+  /// home directory, so it cannot sit in the system temporary directory.
+  Future<String> get coreTempFilePath async {
+    return join(await homeDirPath, coreTempDirectoryName, 'temp$uniqueId');
   }
 
   /// On Android the app's external downloads directory, the one the system

@@ -18,8 +18,6 @@ abstract interface class DesktopCoreLifecycleController {
 
   Future<CoreLifecycleResult> restart();
 
-  Future<CoreLifecycleResult> stop();
-
   Future<CoreLifecycleResult> close();
 }
 
@@ -125,9 +123,6 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
 
   @override
   Future<CoreLifecycleResult> restart() => _submit(_Goal.running, fresh: true);
-
-  @override
-  Future<CoreLifecycleResult> stop() => _submit(_Goal.stopped);
 
   @override
   Future<CoreLifecycleResult> close() => _closing ??= _submit(_Goal.closed);
@@ -361,7 +356,7 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
   /// the leftover Core, unless the application is exiting anyway.
   Future<void> _release(CoreProcessLease lease, int revision) async {
     try {
-      final result = await lease.stop(timeouts.disconnection);
+      final result = await _stopLease(lease);
       if (!result.exitConfirmed) {
         throw _failure(
           code: 'process_exit_unconfirmed',
@@ -372,6 +367,11 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
       }
     } catch (error, stackTrace) {
       if (_closingDown) {
+        commonPrint.log(
+          'Core ${lease.pid} (${lease.owner.name}) left running at exit: '
+          '${compactError(error)}',
+          logLevel: LogLevel.warning,
+        );
         _core = const _Absent();
         return;
       }
@@ -390,6 +390,30 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
     }
     _core = const _Absent();
     await _dropStalePeer();
+  }
+
+  Future<CoreProcessStopResult> _stopLease(CoreProcessLease lease) async {
+    CoreProcessStopResult? result;
+    Object? error;
+    StackTrace? stackTrace;
+    try {
+      result = await lease.stop(
+        _closingDown ? timeouts.closing : timeouts.disconnection,
+      );
+    } catch (caught, caughtTrace) {
+      error = caught;
+      stackTrace = caughtTrace;
+    }
+    if (result != null && result.exitConfirmed) {
+      return result;
+    }
+    if (!_closingDown) {
+      if (error != null) {
+        Error.throwWithStackTrace(error, stackTrace!);
+      }
+      return result!;
+    }
+    return lease.stop(timeouts.kill, force: true);
   }
 
   /// With no Core owned, a peer the transport still holds is a dead one whose
